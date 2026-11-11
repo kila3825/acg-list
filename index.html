@@ -13,16 +13,22 @@
 </head>
 <body class="p-4 md:p-8 max-w-7xl mx-auto">
 
-  <!-- 頁首與搜尋 -->
-  <header class="mb-6 text-center md:text-left flex flex-col md:flex-row justify-between items-center gap-4">
+  <!-- 頁首與搜尋、檢視切換按鈕 -->
+  <header class="mb-6 flex flex-col md:flex-row justify-between items-center gap-4">
     <div>
       <h1 class="text-3xl font-bold text-purple-400 flex items-center gap-2">
         📚 我的 ACG & 閱讀紀錄庫
       </h1>
       <p class="text-slate-400 text-sm mt-1">Google Sheets 即時連動展示版</p>
     </div>
-    <input type="text" id="searchInput" placeholder="🔍 搜尋作品名稱、備註或日期..." 
-           class="w-full md:w-80 px-4 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white focus:outline-none focus:border-purple-500 shadow-inner">
+    <div class="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+      <input type="text" id="searchInput" placeholder="🔍 搜尋作品、備註或日期..." 
+             class="w-full md:w-72 px-4 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white focus:outline-none focus:border-purple-500 shadow-inner">
+      <button onclick="toggleViewMode()" id="viewToggleBtn" 
+              class="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-600 text-white font-medium text-sm transition-all flex items-center justify-center gap-1.5 whitespace-nowrap shadow-md">
+        📊 切換成列表檢視
+      </button>
+    </div>
   </header>
 
   <!-- 分類篩選列 -->
@@ -52,15 +58,16 @@
     <span>⏳ 資料載入中...</span>
   </div>
 
-  <!-- 作品卡片牆 -->
-  <div id="cardGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+  <!-- 展示容器 (會依據模式切換為 Grid 卡片或 Table 列表) -->
+  <div id="contentContainer"></div>
 
   <script>
-    // ⚠️ 記得將此處替換為你最新的 Google 試算表 CSV 連結
+    // ⚠️ 記得將此處替換為你的最新 Google 試算表 CSV 連結
     const csvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTxFXMuSviPYQBVdCvuMtSwP18lI_he7qtN_4bL9j_BsZnismoC-nEuH-txAtFaog/pub?output=csv';
 
     let allData = [];
     let currentFilter = 'ALL';
+    let isTableView = false; // 預設為卡片模式 (false)
 
     function loadData() {
       Papa.parse(csvUrl, {
@@ -71,7 +78,7 @@
           if (results.data && results.data.length > 0) {
             allData = results.data;
             document.getElementById('stats').innerText = `✅ 成功載入 ${allData.length} 項作品`;
-            renderCards();
+            renderContent();
           } else {
             document.getElementById('stats').innerHTML = '<span class="text-yellow-400">⚠️ 讀取到空資料，請檢查試算表公開發布權限。</span>';
           }
@@ -82,10 +89,21 @@
       });
     }
 
-    function renderCards() {
-      const grid = document.getElementById('cardGrid');
+    function toggleViewMode() {
+      isTableView = !isTableView;
+      const btn = document.getElementById('viewToggleBtn');
+      if (isTableView) {
+        btn.innerHTML = '🗂️ 切換成卡片檢視';
+      } else {
+        btn.innerHTML = '📊 切換成列表檢視';
+      }
+      renderContent();
+    }
+
+    function renderContent() {
+      const container = document.getElementById('contentContainer');
       const search = document.getElementById('searchInput').value.toLowerCase().trim();
-      grid.innerHTML = '';
+      container.innerHTML = '';
 
       const filtered = allData.filter(item => {
         const title = item['作品名稱'] || item['子狀態/細項'] || item['名稱'] || item['類別'] || '';
@@ -117,49 +135,104 @@
       document.getElementById('stats').innerText = `顯示 ${filtered.length} 項作品（總計 ${allData.length} 項）`;
 
       if (filtered.length === 0) {
-        grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-500">尚無符合條件的作品數據</div>`;
+        container.innerHTML = `<div class="text-center py-12 text-slate-500">尚無符合條件的作品數據</div>`;
         return;
       }
 
-      filtered.forEach(item => {
-        const card = document.createElement('div');
-        card.className = 'bg-slate-800/90 border border-slate-700/60 p-4 rounded-xl flex flex-col justify-between hover:border-purple-500/60 hover:shadow-purple-900/20 hover:shadow-lg transition-all';
-
-        const title = item['作品名稱'] || item['子狀態/細項'] || item['名稱'] || item['類別'] || '未命名作品';
-        const subStatus = item['狀態/分區'] || item['子狀態/細項'] || item['狀態'] || '';
-        const note = item['進度/備註'] || item['備註'] || '';
-        const mainCat = item['主分區'] || item['類別'] || '';
-        const date = item['看完或記錄日期/備註'] || '';
-        const isHeart = title.includes('💓') || note.includes('💓') || date.includes('💓') || subStatus.includes('💓');
-
-        const tagHtml = (subStatus && subStatus.trim() !== '') 
-          ? `<span class="text-xs px-2 py-0.5 rounded bg-purple-900/60 text-purple-300 font-medium border border-purple-700/40">${subStatus}</span>` 
-          : '';
-
-        // 產生 Google 搜尋的超連結 URL（自動將作品名稱進行編碼）
-        const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(title)}`;
-
-        card.innerHTML = `
-          <div>
-            <div class="flex justify-between items-start mb-2 gap-2">
-              <div class="flex flex-wrap gap-1">${tagHtml}</div>
-              ${isHeart ? '<span class="text-pink-400 text-base flex-shrink-0">💓</span>' : ''}
-            </div>
-            <!-- 點擊作品名稱時，會以新分頁開啟 Google 搜尋該名稱 -->
-            <h3 class="font-bold text-lg mb-2 leading-snug">
-              <a href="${searchUrl}" target="_blank" class="text-slate-100 hover:text-purple-400 hover:underline transition-colors flex items-center gap-1">
-                ${title} <span class="text-xs text-slate-500">🔍</span>
-              </a>
-            </h3>
-            ${note ? `<p class="text-sm text-slate-400 mb-3 leading-relaxed">${note}</p>` : ''}
-          </div>
-          <div class="text-xs pt-2 border-t border-slate-700/40 flex justify-between items-center mt-2">
-            <span class="text-slate-400 font-medium">${mainCat}</span>
-            <span class="text-cyan-400 font-bold tracking-wide">${date}</span>
-          </div>
+      if (isTableView) {
+        // --- 列表模式 (Table View) ---
+        const tableWrapper = document.createElement('div');
+        tableWrapper.className = 'w-full overflow-x-auto rounded-xl border border-slate-700/60 shadow-xl bg-slate-800/90';
+        
+        let tableHTML = `
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-slate-900/80 text-slate-300 border-b border-slate-700 text-xs uppercase tracking-wider">
+                <th class="p-3.5">作品名稱</th>
+                <th class="p-3.5">狀態 / 細項</th>
+                <th class="p-3.5">進度 / 備註</th>
+                <th class="p-3.5">主分區</th>
+                <th class="p-3.5">日期 / 備註</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-700/50">
         `;
-        grid.appendChild(card);
-      });
+
+        filtered.forEach(item => {
+          const title = item['作品名稱'] || item['子狀態/細項'] || item['名稱'] || item['類別'] || '未命名作品';
+          const subStatus = item['狀態/分區'] || item['子狀態/細項'] || item['狀態'] || '';
+          const note = item['進度/備註'] || item['備註'] || '';
+          const mainCat = item['主分區'] || item['類別'] || '';
+          const date = item['看完或記錄日期/備註'] || '';
+          const isHeart = title.includes('💓') || note.includes('💓') || date.includes('💓') || subStatus.includes('💓');
+          const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(title)}`;
+
+          tableHTML += `
+            <tr class="hover:bg-slate-700/40 transition-colors">
+              <td class="p-3.5 font-bold text-slate-100 flex items-center gap-2">
+                ${isHeart ? '<span class="text-pink-400">💓</span>' : ''}
+                <a href="${searchUrl}" target="_blank" class="hover:text-purple-400 hover:underline flex items-center gap-1">
+                  ${title} <span class="text-xs text-slate-500">🔍</span>
+                </a>
+              </td>
+              <td class="p-3.5">
+                ${subStatus ? `<span class="text-xs px-2 py-0.5 rounded bg-purple-900/60 text-purple-300 font-medium border border-purple-700/40">${subStatus}</span>` : ''}
+              </td>
+              <td class="p-3.5 text-slate-400">${note}</td>
+              <td class="p-3.5 text-slate-400 font-medium">${mainCat}</td>
+              <td class="p-3.5 text-cyan-400 font-bold">${date}</td>
+            </tr>
+          `;
+        });
+
+        tableHTML += `</tbody></table>`;
+        tableWrapper.innerHTML = tableHTML;
+        container.appendChild(tableWrapper);
+
+      } else {
+        // --- 卡片模式 (Grid View) ---
+        const grid = document.createElement('div');
+        grid.className = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4';
+
+        filtered.forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'bg-slate-800/90 border border-slate-700/60 p-4 rounded-xl flex flex-col justify-between hover:border-purple-500/60 hover:shadow-purple-900/20 hover:shadow-lg transition-all';
+
+          const title = item['作品名稱'] || item['子狀態/細項'] || item['名稱'] || item['類別'] || '未命名作品';
+          const subStatus = item['狀態/分區'] || item['子狀態/細項'] || item['狀態'] || '';
+          const note = item['進度/備註'] || item['備註'] || '';
+          const mainCat = item['主分區'] || item['類別'] || '';
+          const date = item['看完或記錄日期/備註'] || '';
+          const isHeart = title.includes('💓') || note.includes('💓') || date.includes('💓') || subStatus.includes('💓');
+
+          const tagHtml = (subStatus && subStatus.trim() !== '') 
+            ? `<span class="text-xs px-2 py-0.5 rounded bg-purple-900/60 text-purple-300 font-medium border border-purple-700/40">${subStatus}</span>` 
+            : '';
+
+          const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(title)}`;
+
+          card.innerHTML = `
+            <div>
+              <div class="flex justify-between items-start mb-2 gap-2">
+                <div class="flex flex-wrap gap-1">${tagHtml}</div>
+                ${isHeart ? '<span class="text-pink-400 text-base flex-shrink-0">💓</span>' : ''}
+              </div>
+              <h3 class="font-bold text-lg mb-2 leading-snug">
+                <a href="${searchUrl}" target="_blank" class="text-slate-100 hover:text-purple-400 hover:underline transition-colors flex items-center gap-1">
+                  ${title} <span class="text-xs text-slate-500">🔍</span>
+                </a>
+              </h3>
+              ${note ? `<p class="text-sm text-slate-400 mb-3 leading-relaxed">${note}</p>` : ''}
+            </div>
+            <div class="text-xs pt-2 border-t border-slate-700/40 flex justify-between items-center mt-2">
+              <span class="text-slate-400 font-medium">${mainCat}</span>
+              <span class="text-cyan-400 font-bold tracking-wide">${date}</span>
+            </div>
+          `;
+          grid.appendChild(card);
+        });
+        container.appendChild(grid);
+      }
     }
 
     function filterTab(filterName) {
@@ -168,10 +241,10 @@
         btn.classList.remove('tab-active');
       });
       event.currentTarget.classList.add('tab-active');
-      renderCards();
+      renderContent();
     }
 
-    document.getElementById('searchInput').addEventListener('input', renderCards);
+    document.getElementById('searchInput').addEventListener('input', renderContent);
     loadData();
   </script>
 </body>
